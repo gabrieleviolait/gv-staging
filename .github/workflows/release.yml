@@ -1,0 +1,37 @@
+name: Package GV Staging 1.0.0
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release.yml'
+permissions:
+  contents: write
+concurrency:
+  group: gv-staging-release-v1.0.0
+  cancel-in-progress: false
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate PHP and JavaScript
+        run: |
+          php -v
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n 1 php -l
+          php tests/run.php
+          node --check assets/admin.js
+      - name: Build installable ZIP
+        run: |
+          git archive --format=zip --prefix=gv-staging/ --output=gv-staging-1.0.0.zip HEAD LICENSE README.md gv-staging.php readme.txt assets includes tests
+          unzip -t gv-staging-1.0.0.zip
+          sha256sum gv-staging-1.0.0.zip > gv-staging-1.0.0.zip.sha256
+      - name: Publish prerelease if absent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            echo "Release already exists; no assets or tags overwritten."
+            exit 0
+          fi
+          gh release create v1.0.0 gv-staging-1.0.0.zip gv-staging-1.0.0.zip.sha256 --target "$GITHUB_SHA" --title "GV Staging 1.0.0" --notes "Initial release candidate. PHP/JS and CLI tests run by this workflow; end-to-end WordPress/MySQL testing still pending." --prerelease
